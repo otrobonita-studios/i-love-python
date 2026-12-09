@@ -68,6 +68,15 @@ def test_collect_reports_all_tools_in_order(clean_tools: None) -> None:
     assert report.python
 
 
+def test_display_command_is_portable(clean_tools: None) -> None:
+    report = tel.collect()
+    assert report.python
+    assert "\\" not in report.python  # version, not a box-specific path
+    for tool in report.tools:
+        assert tool.command.startswith("python ")
+        assert tel.PY not in tool.command
+
+
 def test_collect_parses_complexity(clean_tools: None) -> None:
     report = tel.collect()
     assert report.complexity == tel.Complexity(a=2, b=1, c=0, d=0, e=0)
