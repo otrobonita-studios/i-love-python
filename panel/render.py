@@ -188,14 +188,16 @@ def build_panel() -> None:
 
 
 def register_api() -> None:
-    """Expose the telemetry report as JSON (also the k6 load-test target)."""
+    """Expose a cached telemetry report as JSON — never collects on GET."""
+    from fastapi import HTTPException
     from nicegui import app
 
     @app.get("/api/telemetry")
     def telemetry_api() -> telemetry.TelemetryReport:
-        cached = telemetry.load_report()
-        if cached is not None:
-            return cached
-        report = telemetry.collect()
-        telemetry.write_report(report)
-        return report
+        cached = telemetry.cached_report()
+        if cached is None:
+            raise HTTPException(
+                status_code=404,
+                detail="telemetry report not generated yet — open /quality to collect",
+            )
+        return cached

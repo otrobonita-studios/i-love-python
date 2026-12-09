@@ -11,6 +11,7 @@ import concurrent.futures
 import json
 import subprocess  # nosec B404 - running the fixed local toolchain is the purpose of this module
 import sys
+import threading
 import time
 from collections.abc import Callable
 from dataclasses import asdict, dataclass
@@ -20,6 +21,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 GENERATED_DIR = ROOT / "generated" / "telemetry"
 PY = sys.executable
+
+# One quality-stack run at a time: overlapping UI refreshes (or a mistaken
+# API trigger) must not stack mypy/pytest/bandit processes on the same files.
+_COLLECT_LOCK = threading.Lock()
 
 TOP_PACKAGES = (
     "art",
@@ -345,7 +350,16 @@ def load_report(path: Path | None = None) -> TelemetryReport | None:
     )
 
 
-def collect() -> TelemetryReport:
+def cached_report() -> TelemetryReport | None:
+    """What GET /api/telemetry may return: the on-disk snapshot, or nothing.
+
+    Never runs the quality stack. Collecting is a deliberate UI/CLI action;
+    an unauthenticated HTTP GET must not trigger it.
+    """
+    return load_report()
+
+
+def _collect_unlocked() -> TelemetryReport:
     """Run the whole quality stack in parallel and build the report."""
     runners = [
         run_ruff_format,
@@ -369,6 +383,12 @@ def collect() -> TelemetryReport:
         python=sys.version.split()[0],
         generated_at=datetime.now(UTC).isoformat(timespec="seconds"),
     )
+
+
+def collect() -> TelemetryReport:
+    """Run the quality stack once; concurrent callers wait for the in-flight run."""
+    with _COLLECT_LOCK:
+        return _collect_unlocked()
 
 
 def _icon(status: str) -> str:

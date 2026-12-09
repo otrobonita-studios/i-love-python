@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import json
 import subprocess
+import threading
+import time
 from collections.abc import Callable
 from pathlib import Path
 
@@ -75,6 +77,77 @@ def test_display_command_is_portable(clean_tools: None) -> None:
     for tool in report.tools:
         assert tool.command.startswith("python ")
         assert tel.PY not in tool.command
+    # Module runners use -m; lang-audit invokes a script path directly.
+    by_name = {t.name: t for t in report.tools}
+    assert "-m" in by_name["ruff format"].command
+    assert "-m" not in by_name["lang-audit"].command
+    assert "scripts/lang_audit.py" in by_name["lang-audit"].command
+
+
+def test_cached_report_never_collects(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setattr(tel, "GENERATED_DIR", tmp_path / "telemetry")
+    calls = {"n": 0}
+
+    def boom() -> tel.TelemetryReport:
+        calls["n"] += 1
+        raise AssertionError("collect must not run on cache-only reads")
+
+    monkeypatch.setattr(tel, "collect", boom)
+    assert tel.cached_report() is None
+    assert calls["n"] == 0
+
+    report = tel.TelemetryReport(
+        tools=(),
+        coverage_pct=None,
+        coverage_files=(),
+        complexity=None,
+        python="3.12.0",
+        generated_at="2026-01-01T00:00:00+00:00",
+    )
+    path = tel.write_report(report, tmp_path / "telemetry" / "report.json")
+    monkeypatch.setattr(tel, "GENERATED_DIR", path.parent)
+    loaded = tel.cached_report()
+    assert loaded is not None
+    assert loaded.python == "3.12.0"
+    assert calls["n"] == 0
+
+
+def test_collect_is_single_flight(monkeypatch: pytest.MonkeyPatch) -> None:
+    active = 0
+    max_active = 0
+    lock = threading.Lock()
+
+    def slow_unlocked() -> tel.TelemetryReport:
+        nonlocal active, max_active
+        with lock:
+            active += 1
+            max_active = max(max_active, active)
+        time.sleep(0.08)
+        with lock:
+            active -= 1
+        return tel.TelemetryReport(
+            tools=(),
+            coverage_pct=None,
+            coverage_files=(),
+            complexity=None,
+            python="3.12.0",
+            generated_at="2026-01-01T00:00:00+00:00",
+        )
+
+    monkeypatch.setattr(tel, "_collect_unlocked", slow_unlocked)
+    results: list[tel.TelemetryReport] = []
+
+    def worker() -> None:
+        results.append(tel.collect())
+
+    threads = [threading.Thread(target=worker) for _ in range(2)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=5)
+        assert not thread.is_alive()
+    assert len(results) == 2
+    assert max_active == 1
 
 
 def test_collect_parses_complexity(clean_tools: None) -> None:
