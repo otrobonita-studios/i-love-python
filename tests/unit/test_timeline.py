@@ -19,6 +19,16 @@ def test_bad_timeline_has_named_sins() -> None:
     assert all(entry.reason for entry in bad)
 
 
+def test_github_test_merge_subject_is_recognized() -> None:
+    sample = (
+        "Merge 38c48522dc23374cdaed6952562453c9238a3f58 "
+        "into aadf64c3fb52e869aaab25ae6a20360ec0b9df66"
+    )
+    assert _GITHUB_TEST_MERGE_RE.match(sample)
+    assert not _GITHUB_TEST_MERGE_RE.match("Merge pull request #16 from x")
+    assert not _GITHUB_TEST_MERGE_RE.match("fix(review): allowlist commit SHAs before git show")
+
+
 def test_real_timeline_parses_manifest_trailers() -> None:
     timeline = real_timeline()
     assert len(timeline) >= 5
