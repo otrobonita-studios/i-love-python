@@ -1,6 +1,15 @@
 """Unit tests for the commit timelines."""
 
+import re
+
 from git_discipline.timeline import bad_timeline, real_timeline
+
+# GitHub's own ephemeral test-merge of a PR branch onto its base, e.g.
+# "Merge 2283661af47714e06b929c237ba732d6ced6f934 into aadf64c3fb52e8...".
+# CI checks this ref out for every pull_request run (actions/checkout's
+# default ref), so it's real history there -- a GitHub-authored merge
+# commit like "Merge branch"/"Merge pull request", not a project commit.
+_GITHUB_TEST_MERGE_RE = re.compile(r"^Merge [0-9a-f]{40} into [0-9a-f]{40}$")
 
 
 def test_bad_timeline_has_named_sins() -> None:
@@ -27,6 +36,7 @@ def test_real_timeline_parses_manifest_trailers() -> None:
         if e.subject != "Initial commit"
         and not e.subject.startswith("Merge branch")
         and not e.subject.startswith("Merge pull request")
+        and not _GITHUB_TEST_MERGE_RE.match(e.subject)
         and e.subject not in _EXTERNAL_COMMITS
     ]
     assert len(authored) >= 5
