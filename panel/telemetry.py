@@ -86,6 +86,11 @@ def _tail(text: str, limit: int = 220) -> str:
     return tail if len(tail) <= limit else "…" + tail[-limit:]
 
 
+def _display_command(cmd: list[str]) -> str:
+    """Join argv for display, swapping the box-specific interpreter path for 'python'."""
+    return " ".join("python" if part == PY else part for part in cmd)
+
+
 def _run(cmd: list[str], timeout: int) -> tuple[int, str, float]:
     start = time.monotonic()
     proc = subprocess.run(  # nosec B603 - fixed argv list, no shell, no untrusted input
@@ -105,7 +110,7 @@ Parser = Callable[[int, str], tuple[str, str]]
 
 def _tool(name: str, cmd: list[str], timeout: int, parse: Parser) -> ToolResult:
     """Run one tool, never raising: failures become honest statuses."""
-    command = " ".join(cmd)
+    command = _display_command(cmd)
     try:
         rc, out, secs = _run(cmd, timeout)
     except FileNotFoundError:
@@ -229,7 +234,7 @@ def complexity_detail(complexity: Complexity | None) -> str:
 def _radon_pair() -> tuple[ToolResult, Complexity | None]:
     pkgs = list(_existing_packages())
     cmd = [PY, "-m", "radon", "cc", *pkgs]
-    command = " ".join(cmd)
+    command = _display_command(cmd)
     try:
         rc, out, secs = _run(cmd, 60)
     except FileNotFoundError:
@@ -361,7 +366,7 @@ def collect() -> TelemetryReport:
         coverage_pct=pct,
         coverage_files=files,
         complexity=complexity,
-        python=PY,
+        python=sys.version.split()[0],
         generated_at=datetime.now(UTC).isoformat(timespec="seconds"),
     )
 
