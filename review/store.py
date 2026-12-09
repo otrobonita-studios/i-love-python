@@ -6,12 +6,16 @@ The review panel never invents diffs: it shows actual commits from
 
 from __future__ import annotations
 
+import re
 import shutil
 import subprocess  # nosec B404 - running the local git binary is this module's job
 from dataclasses import dataclass
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+
+# Full or abbreviated hex object names only — never option-shaped strings.
+_SHA_RE = re.compile(r"^[0-9a-f]{7,40}$", re.IGNORECASE)
 
 
 @dataclass(frozen=True)
@@ -67,9 +71,26 @@ def list_commits() -> list[Commit]:
     return commits
 
 
+def resolve_commit_sha(sha: str, commits: list[Commit] | None = None) -> str:
+    """Return a known full SHA, or raise ValueError if the token is not safe/known.
+
+    Client-controlled select values must not reach `git show` as free-form
+    argv (option injection). Only hex SHAs that appear in this repo's log.
+    """
+    if not isinstance(sha, str) or not _SHA_RE.fullmatch(sha):
+        raise ValueError(f"invalid commit sha: {sha!r}")
+    needle = sha.lower()
+    known = commits if commits is not None else list_commits()
+    for commit in known:
+        if commit.sha.lower() == needle or commit.sha.lower().startswith(needle):
+            return commit.sha
+    raise ValueError(f"unknown commit sha: {sha!r}")
+
+
 def commit_diff(sha: str) -> str:
-    """The real unified diff of one commit."""
-    return _git(["show", "--format=", "--unified=3", sha])
+    """The real unified diff of one commit (SHA must resolve in this history)."""
+    resolved = resolve_commit_sha(sha)
+    return _git(["show", "--format=", "--unified=3", resolved])
 
 
 def pick_commit(index: int) -> tuple[Commit, str]:

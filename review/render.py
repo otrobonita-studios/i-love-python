@@ -97,8 +97,15 @@ def build_review() -> None:
             with target:
                 ui.spinner(size="md")
                 ui.label("Pulling the real diff and consulting the panel...").classes("text-base")
-            diff = store.commit_diff(sha)
-            review = personas.review_diff(diff, sha)
+            try:
+                resolved = store.resolve_commit_sha(sha, commits)
+                diff = store.commit_diff(resolved)
+            except ValueError as exc:
+                target.clear()
+                with target:
+                    ui.label(str(exc)).classes("text-base text-red-700")
+                return
+            review = personas.review_diff(diff, resolved)
             _render_review(review, diff, target)
 
         with ui.row().classes("gap-2"):
