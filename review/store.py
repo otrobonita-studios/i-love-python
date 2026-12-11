@@ -89,9 +89,13 @@ def resolve_commit_sha(sha: str, commits: list[Commit] | None = None) -> str:
     raise ValueError(f"ambiguous commit sha: {sha!r} matches {len(matches)} commits")
 
 
-def commit_diff(sha: str) -> str:
-    """The real unified diff of one commit (SHA must resolve in this history)."""
-    resolved = resolve_commit_sha(sha)
+def commit_diff(sha: str, commits: list[Commit] | None = None) -> str:
+    """The real unified diff of one commit (SHA must resolve in this history).
+
+    Pass ``commits`` when the caller already has the log, to avoid a second
+    `git log` just to validate the SHA.
+    """
+    resolved = resolve_commit_sha(sha, commits)
     return _git(["show", "--format=", "--unified=3", resolved])
 
 
@@ -102,4 +106,4 @@ def pick_commit(index: int) -> tuple[Commit, str]:
         raise RuntimeError("no commits found")
     clamped = max(0, min(index, len(commits) - 1))
     commit = commits[clamped]
-    return commit, commit_diff(commit.sha)
+    return commit, commit_diff(commit.sha, commits)
