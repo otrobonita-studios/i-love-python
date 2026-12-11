@@ -189,6 +189,13 @@ def test_collect_cooldown_reuses_last_run(monkeypatch: pytest.MonkeyPatch) -> No
     assert calls["n"] == 2
 
 
+def test_display_command_hides_checkout_root() -> None:
+    cmd = [tel.PY, "-m", "pytest", f"--cov-report=json:{tel.ROOT / 'generated' / 'c.json'}"]
+    shown = tel._display_command(cmd)
+    assert str(tel.ROOT) not in shown
+    assert shown == "python -m pytest --cov-report=json:generated/c.json"
+
+
 def test_collect_parses_complexity(clean_tools: None) -> None:
     report = tel.collect()
     assert report.complexity == tel.Complexity(a=2, b=1, c=0, d=0, e=0)

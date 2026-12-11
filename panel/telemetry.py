@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import concurrent.futures
 import json
+import os
 import subprocess  # nosec B404 - running the fixed local toolchain is the purpose of this module
 import sys
 import threading
@@ -91,9 +92,19 @@ def _tail(text: str, limit: int = 220) -> str:
     return tail if len(tail) <= limit else "…" + tail[-limit:]
 
 
+def _display_part(part: str) -> str:
+    if part == PY:
+        return "python"
+    root = str(ROOT)
+    if root in part:
+        # e.g. --cov-report=json:<ROOT>/generated/telemetry/coverage.json
+        return part.replace(root + os.sep, "").replace(root, ".").replace("\\", "/")
+    return part
+
+
 def _display_command(cmd: list[str]) -> str:
-    """Join argv for display, swapping the box-specific interpreter path for 'python'."""
-    return " ".join("python" if part == PY else part for part in cmd)
+    """Join argv for display without box-specific paths (interpreter, checkout root)."""
+    return " ".join(_display_part(part) for part in cmd)
 
 
 def _run(cmd: list[str], timeout: int) -> tuple[int, str, float]:
