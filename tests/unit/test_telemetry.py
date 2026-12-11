@@ -252,6 +252,33 @@ def test_missing_executable_is_unavailable(
     assert "not found" in result.detail
 
 
+def test_tool_module_not_installed_is_unavailable(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _patch_failing(
+        monkeypatch, tmp_path, "mypy", (1, "/usr/local/bin/python: No module named mypy\n")
+    )
+    result = tel.run_mypy()
+    assert result.status == "unavailable"
+    assert "mypy is not installed" in result.detail
+
+
+def test_radon_not_installed_is_unavailable(monkeypatch: pytest.MonkeyPatch) -> None:
+    table = dict(CLEAN_TABLE)
+    table["radon"] = (1, "C:\\Py\\python.exe: No module named radon\n")
+    monkeypatch.setattr(tel, "_run", _fake_run(table))
+    assert tel.run_radon().status == "unavailable"
+
+
+def test_import_error_inside_tests_stays_a_failure(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    out = "E   ModuleNotFoundError: No module named 'nicegui'\n1 failed in 0.2s\n"
+    _patch_failing(monkeypatch, tmp_path, "pytest", (1, out))
+    assert tel.missing_module(1, out) is None
+    assert tel.run_pytest().status == "fail"
+
+
 def test_timeout_is_warn_not_crash(monkeypatch: pytest.MonkeyPatch) -> None:
     def slow(cmd: list[str], timeout: int) -> tuple[int, str, float]:
         raise subprocess.TimeoutExpired(cmd, timeout)
