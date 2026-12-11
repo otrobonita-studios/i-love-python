@@ -110,7 +110,14 @@ def _show_latest_quality(content: ui.column) -> None:
 
 
 def _build_commit_explainer() -> None:
-    commits = store.list_commits()
+    try:
+        commits = store.list_commits()
+    except RuntimeError as exc:
+        ui.label(f"Git history unavailable here: {exc}").classes("text-base text-gray-600")
+        return
+    if not commits:
+        ui.label("No commits in this checkout.").classes("text-base text-gray-600")
+        return
     options = {commit.sha: f"{commit.sha}  {commit.subject}" for commit in commits}
     selector = ui.select(options, value=next(iter(options)), label="commit").classes("flex-grow")
 
@@ -118,8 +125,13 @@ def _build_commit_explainer() -> None:
         pass
 
     def explain_selected() -> None:
-        diff = store.commit_diff(selector.value)
         content.clear()
+        try:
+            diff = store.commit_diff(selector.value, commits)
+        except (ValueError, RuntimeError) as exc:
+            with content:
+                ui.label(str(exc)).classes("text-base text-red-700")
+            return
         with content:
             for bullet in explain_diff(diff):
                 with ui.row().classes("gap-2 items-start"):
