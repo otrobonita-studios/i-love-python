@@ -21,7 +21,7 @@ pytest --cov                                       # quality stack; coverage flo
 
 ## API (running app)
 - `GET /api/health` — liveness probe. Returns `{"ok": "true", "service": "i-love-python", "heart": "real"}`
-- `GET /api/telemetry` — full `TelemetryReport` JSON: every quality tool's real output, verdict, and duration. This is the data behind the Quality tab.
+- `GET /api/telemetry` — the cached `TelemetryReport` JSON from the last real quality run: every tool's real output, verdict, and duration (the data behind the Telemetry tab). Read-only: a GET never starts a run. Returns 404 until a report has been collected (Re-run on `/quality`, or `python -m panel.telemetry`).
 - `GET /docs/wiring-diagram.html` — the generated architectural map (`scripts.wiring_diagram`); 404 if not generated.
 
 ## Constraints
