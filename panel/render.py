@@ -181,7 +181,11 @@ def build_panel() -> None:
         if cached is not None:
             _render_report(cached, content)
         else:
-            ui.timer(0.4, lambda: _refresh(content), once=True)
+            # Never collect on page load: a visit must not start eight tools.
+            with content:
+                ui.label(
+                    "No quality report yet on this machine. Press Re-run to collect one."
+                ).classes("text-base text-gray-600")
     from explain.render import build_field_guide
 
     build_field_guide()
