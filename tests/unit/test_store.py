@@ -57,6 +57,18 @@ def test_resolve_commit_sha_rejects_unknown_hex() -> None:
         )
 
 
+def _c(sha: str) -> Commit:
+    return Commit(sha=sha, subject="x", date="2026-01-01", body="")
+
+
+def test_resolve_commit_sha_rejects_ambiguous_prefix() -> None:
+    commits = [_c("abcdef1" + "0" * 33), _c("abcdef1" + "1" * 33)]
+    with pytest.raises(ValueError, match="ambiguous commit sha"):
+        store.resolve_commit_sha("abcdef1", commits)
+    # a longer, unique prefix still resolves
+    assert store.resolve_commit_sha("abcdef11", commits) == commits[1].sha
+
+
 def test_commit_diff_rejects_before_git(monkeypatch: pytest.MonkeyPatch) -> None:
     calls: list[list[str]] = []
 

@@ -81,10 +81,12 @@ def resolve_commit_sha(sha: str, commits: list[Commit] | None = None) -> str:
         raise ValueError(f"invalid commit sha: {sha!r}")
     needle = sha.lower()
     known = commits if commits is not None else list_commits()
-    for commit in known:
-        if commit.sha.lower() == needle or commit.sha.lower().startswith(needle):
-            return commit.sha
-    raise ValueError(f"unknown commit sha: {sha!r}")
+    matches = [commit.sha for commit in known if commit.sha.lower().startswith(needle)]
+    if len(matches) == 1:
+        return matches[0]
+    if not matches:
+        raise ValueError(f"unknown commit sha: {sha!r}")
+    raise ValueError(f"ambiguous commit sha: {sha!r} matches {len(matches)} commits")
 
 
 def commit_diff(sha: str) -> str:
