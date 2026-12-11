@@ -385,10 +385,45 @@ def _collect_unlocked() -> TelemetryReport:
     )
 
 
-def collect() -> TelemetryReport:
-    """Run the quality stack once; concurrent callers wait for the in-flight run."""
+# Minimum seconds between two real quality-stack runs. Anyone may press
+# Re-run on the public site; within this window they get the last real
+# result instead of another mypy/pytest/bandit/pip-audit fan-out.
+COLLECT_COOLDOWN_S = 300.0
+
+_last_report: TelemetryReport | None = None
+_last_finished: float | None = None
+_runs_completed = 0
+
+
+def collect(cooldown_s: float | None = None) -> TelemetryReport:
+    """Run the quality stack at most once at a time, and at most once per cooldown.
+
+    Single-flight: a caller that arrives while a run is in progress blocks on
+    the lock and then reuses that run's report instead of starting a second
+    one. Rate limit: a run that finished less than ``cooldown_s`` seconds ago
+    (default COLLECT_COOLDOWN_S) is reused as-is. Reused reports are the
+    same real result - nothing is synthesized.
+    """
+    global _last_report, _last_finished, _runs_completed
+    window = COLLECT_COOLDOWN_S if cooldown_s is None else cooldown_s
+    seen = _runs_completed  # a run completing while we wait bumps this
     with _COLLECT_LOCK:
-        return _collect_unlocked()
+        if _last_report is not None and _last_finished is not None:
+            finished_while_waiting = _runs_completed != seen
+            fresh = time.monotonic() - _last_finished < window
+            if finished_while_waiting or fresh:
+                return _last_report
+        report = _collect_unlocked()
+        _last_report, _last_finished = report, time.monotonic()
+        _runs_completed += 1
+        return report
+
+
+def reset_collect_state() -> None:
+    """Forget the last run (tests, or an operator forcing a fresh collect)."""
+    global _last_report, _last_finished
+    with _COLLECT_LOCK:
+        _last_report, _last_finished = None, None
 
 
 def _icon(status: str) -> str:
