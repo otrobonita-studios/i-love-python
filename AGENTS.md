@@ -34,7 +34,7 @@ and is still owned by `art/favicon.py`.
 ```text
 Python generators ──► generated/ · .git/hooks/pre-commit · .github/workflows/ci.yml
   scripts/ci_yaml.py · scripts/install_hooks.py · loadtest/generate.py ·
-  scripts/wiring_diagram.py · art/favicon.py
+  scripts/wiring_diagram.py · scripts/oracle_compose.py · art/favicon.py
   (scripts/lang_audit.py gates the invariant in CI and pre-commit)
 ```
 

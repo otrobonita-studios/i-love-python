@@ -16,26 +16,16 @@ def test_yaml_parses_and_has_all_jobs() -> None:
 
     doc = yaml.safe_load(ci_yaml.build_yaml())
     assert doc["name"] == "ci"
-    assert set(doc["jobs"]) == {"quality", "load-test", "deploy"}
+    assert set(doc["jobs"]) == {"quality", "load-test"}
     assert doc["jobs"]["load-test"]["needs"] == "quality"
 
 
-def test_deploy_is_gated_pinned_and_least_privilege() -> None:
+def test_ci_is_read_only_and_holds_no_secrets() -> None:
     import yaml
 
-    doc = yaml.safe_load(ci_yaml.build_yaml())
-    assert doc["permissions"] == {"contents": "read"}
-    deploy = doc["jobs"]["deploy"]
-    # runs only after CI is green, only for pushes to main (never for PRs)
-    assert deploy["needs"] == ["quality", "load-test"]
-    assert deploy["if"] == "github.event_name == 'push' && github.ref == 'refs/heads/main'"
-    checkout, setup, run = deploy["steps"]
-    assert checkout["with"]["persist-credentials"] is False  # no token baked into the image
-    assert checkout["with"]["fetch-depth"] == 0
-    # the action that sees FLY_API_TOKEN is pinned to a full commit SHA
-    ref = setup["uses"].split("@", 1)[1]
-    assert len(ref) == 40 and all(c in "0123456789abcdef" for c in ref)
-    assert run["run"] == "flyctl deploy --remote-only"
+    text = ci_yaml.build_yaml()
+    assert yaml.safe_load(text)["permissions"] == {"contents": "read"}
+    assert "secrets." not in text
 
 
 def test_quality_job_covers_the_full_local_stack() -> None:
@@ -109,7 +99,6 @@ def test_every_quality_step_uses_the_project_python() -> None:
         "python -m scripts.lang_audit",
         "python -m loadtest.generate",
         "/tmp/k6",
-        "flyctl deploy",  # deploy job, not a quality step
     )
     runs = re.findall(r"^\s+run: (.+)$", text, flags=re.MULTILINE)
     for run in runs:
