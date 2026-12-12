@@ -75,11 +75,7 @@ def main() -> None:
         t = slider_t.val
         px, py = heart_xy(np.array([t]))
         point_dot.set_data(px, py)
-        readout.set_text(
-            f"t = {t:.2f}\n"
-            f"x = 16·sin³(t) = {px[0]:.1f}\n"
-            f"y = {py[0]:.1f}"
-        )
+        readout.set_text(f"t = {t:.2f}\nx = 16·sin³(t) = {px[0]:.1f}\ny = {py[0]:.1f}")
         fig.canvas.draw_idle()
 
     slider_t.on_changed(redraw)

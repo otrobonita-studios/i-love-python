@@ -6,7 +6,8 @@ writes it. The header marks it GENERATED so the language audit accepts it.
 The pipeline mirrors exactly what the quality panel runs locally:
 ruff format, ruff lint, mypy --strict, pytest with coverage, radon,
 bandit, pip-audit, the language audit, and a real k6 load test of the
-running app.
+running app. On pushes to main, and only once both are green, a deploy
+job ships the image to Fly.io.
 """
 
 from __future__ import annotations
@@ -37,6 +38,14 @@ K6_TARBALL = (
     f"https://github.com/loadimpact/k6/releases/download/{K6_VERSION}/"
     f"k6-{K6_VERSION}-linux-amd64.tar.gz"
 )
+
+# Third-party action that receives a deploy secret: pinned to a commit SHA,
+# not a moving branch/tag, so an upstream push cannot change what runs.
+SETUP_FLYCTL = "superfly/flyctl-actions/setup-flyctl@fc53c09e1bc3be6f54706524e3b82c4f462f77be"
+SETUP_FLYCTL_VERSION = "1.5"
+# Actions expression text resolved by GitHub at run time - not a credential.
+FLY_TOKEN = "${{ secrets.FLY_API_TOKEN }}"  # nosec B105
+DEPLOY_IF = "github.event_name == 'push' && github.ref == 'refs/heads/main'"
 
 # The exact steps the local quality stack runs (panel/telemetry.py mirrors
 # these). Keeping them here as data keeps the YAML template readable.
@@ -89,6 +98,10 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+
+# Least privilege for every job's GITHUB_TOKEN: read the repo, nothing else.
+permissions:
+  contents: read
 
 jobs:
   quality:
@@ -146,6 +159,25 @@ jobs:
           {K6_BIN} version
       - name: run k6
         run: {K6_BIN} run generated/k6/load.js
+
+  deploy:
+    name: deploy to Fly.io (main only, after quality + load test)
+    needs: [quality, load-test]
+    if: {DEPLOY_IF}
+    runs-on: ubuntu-latest
+    concurrency: deploy-group
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The image bakes this repo's real history for the Review and
+          # Git tabs, so: full clone, and no token left in .git/config
+          # where `COPY . .` would carry it into the image.
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: {SETUP_FLYCTL}  # v{SETUP_FLYCTL_VERSION}
+      - run: flyctl deploy --remote-only
+        env:
+          FLY_API_TOKEN: {FLY_TOKEN}
 """
 
 
@@ -178,7 +210,11 @@ def _validate(text: str) -> None:
         return  # no parser available; the file is still generated deterministically
     doc = yaml.safe_load(text)
     _check(doc.get("name") == "ci", "workflow name must be 'ci'")
-    _check(set(doc.get("jobs", {})) == {"quality", "load-test"}, "jobs must be quality + load-test")
+    jobs = doc.get("jobs", {})
+    _check(set(jobs) == {"quality", "load-test", "deploy"}, "jobs: quality, load-test, deploy")
+    _check(doc.get("permissions") == {"contents": "read"}, "token must be read-only")
+    _check(jobs["deploy"]["needs"] == ["quality", "load-test"], "deploy must wait for CI")
+    _check(jobs["deploy"]["if"] == DEPLOY_IF, "deploy must run only on pushes to main")
     quality_steps = [s.get("name", "") for s in doc["jobs"]["quality"]["steps"]]
     _check("mypy --strict" in quality_steps, "quality job must run mypy --strict")
     _check("pure-Python language audit" in quality_steps, "quality job must run the language audit")

@@ -45,6 +45,12 @@ CLEAN_TABLE: dict[str, tuple[int, str]] = {
 }
 
 
+@pytest.fixture(autouse=True)
+def _fresh_collect_state() -> None:
+    """collect() remembers its last run (cooldown); never leak it between tests."""
+    tel.reset_collect_state()
+
+
 @pytest.fixture
 def clean_tools(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.setattr(tel, "_run", _fake_run(CLEAN_TABLE))
@@ -134,20 +140,60 @@ def test_collect_is_single_flight(monkeypatch: pytest.MonkeyPatch) -> None:
             generated_at="2026-01-01T00:00:00+00:00",
         )
 
-    monkeypatch.setattr(tel, "_collect_unlocked", slow_unlocked)
     results: list[tel.TelemetryReport] = []
+    calls = {"n": 0}
+
+    def counted() -> tel.TelemetryReport:
+        calls["n"] += 1
+        return slow_unlocked()
+
+    monkeypatch.setattr(tel, "_collect_unlocked", counted)
 
     def worker() -> None:
-        results.append(tel.collect())
+        # cooldown 0: only the in-flight reuse may explain a shared run
+        results.append(tel.collect(cooldown_s=0))
 
-    threads = [threading.Thread(target=worker) for _ in range(2)]
+    threads = [threading.Thread(target=worker) for _ in range(3)]
     for thread in threads:
         thread.start()
     for thread in threads:
         thread.join(timeout=5)
         assert not thread.is_alive()
-    assert len(results) == 2
+    assert len(results) == 3
     assert max_active == 1
+    # waiters reuse the in-flight run instead of queueing a second full run
+    assert calls["n"] < 3
+
+
+def test_collect_cooldown_reuses_last_run(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls = {"n": 0}
+
+    def fake_unlocked() -> tel.TelemetryReport:
+        calls["n"] += 1
+        return tel.TelemetryReport(
+            tools=(),
+            coverage_pct=None,
+            coverage_files=(),
+            complexity=None,
+            python="3.12.0",
+            generated_at=f"run-{calls['n']}",
+        )
+
+    monkeypatch.setattr(tel, "_collect_unlocked", fake_unlocked)
+    first = tel.collect(cooldown_s=60)
+    second = tel.collect(cooldown_s=60)
+    assert second is first
+    assert calls["n"] == 1
+    third = tel.collect(cooldown_s=0)
+    assert third.generated_at == "run-2"
+    assert calls["n"] == 2
+
+
+def test_display_command_hides_checkout_root() -> None:
+    cmd = [tel.PY, "-m", "pytest", f"--cov-report=json:{tel.ROOT / 'generated' / 'c.json'}"]
+    shown = tel._display_command(cmd)
+    assert str(tel.ROOT) not in shown
+    assert shown == "python -m pytest --cov-report=json:generated/c.json"
 
 
 def test_collect_parses_complexity(clean_tools: None) -> None:
@@ -204,6 +250,33 @@ def test_missing_executable_is_unavailable(
     result = tel.run_ruff_format()
     assert result.status == "unavailable"
     assert "not found" in result.detail
+
+
+def test_tool_module_not_installed_is_unavailable(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _patch_failing(
+        monkeypatch, tmp_path, "mypy", (1, "/usr/local/bin/python: No module named mypy\n")
+    )
+    result = tel.run_mypy()
+    assert result.status == "unavailable"
+    assert "mypy is not installed" in result.detail
+
+
+def test_radon_not_installed_is_unavailable(monkeypatch: pytest.MonkeyPatch) -> None:
+    table = dict(CLEAN_TABLE)
+    table["radon"] = (1, "C:\\Py\\python.exe: No module named radon\n")
+    monkeypatch.setattr(tel, "_run", _fake_run(table))
+    assert tel.run_radon().status == "unavailable"
+
+
+def test_import_error_inside_tests_stays_a_failure(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    out = "E   ModuleNotFoundError: No module named 'nicegui'\n1 failed in 0.2s\n"
+    _patch_failing(monkeypatch, tmp_path, "pytest", (1, out))
+    assert tel.missing_module(1, out) is None
+    assert tel.run_pytest().status == "fail"
 
 
 def test_timeout_is_warn_not_crash(monkeypatch: pytest.MonkeyPatch) -> None:

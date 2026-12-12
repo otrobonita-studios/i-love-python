@@ -73,7 +73,13 @@ def _render_review(review: personas.Review, diff: str, content: ui.column) -> No
 
 
 def build_review() -> None:
-    commits = store.list_commits()
+    try:
+        commits = store.list_commits()
+    except RuntimeError as exc:
+        commits = []
+        unavailable = str(exc)
+    else:
+        unavailable = "" if commits else "no commits in this checkout"
     with ui.card().classes("w-full p-4 gap-3"):
         with ui.row().classes("items-center gap-2"):
             ui.icon("groups", size="1.5rem")
@@ -82,6 +88,11 @@ def build_review() -> None:
             "A real commit from this repo, judged by Purist, Skeptic, and Pragmatist. "
             "Fixed rules, no LLM. The raw diff is one click away."
         ).classes("ilp-lede")
+        if unavailable:
+            ui.label(f"Git history unavailable here: {unavailable}").classes(
+                "text-base text-gray-600"
+            )
+            return
 
         with ui.row().classes("items-center gap-2 w-full"):
             options = {commit.sha: f"{commit.sha}  {commit.subject}" for commit in commits}
@@ -99,8 +110,8 @@ def build_review() -> None:
                 ui.label("Pulling the real diff and consulting the panel...").classes("text-base")
             try:
                 resolved = store.resolve_commit_sha(sha, commits)
-                diff = store.commit_diff(resolved)
-            except ValueError as exc:
+                diff = store.commit_diff(resolved, commits)
+            except (ValueError, RuntimeError) as exc:
                 target.clear()
                 with target:
                     ui.label(str(exc)).classes("text-base text-red-700")

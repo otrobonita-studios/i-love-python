@@ -1,4 +1,20 @@
-.git
+# .git and tests/ are deliberately NOT ignored: the Review, Explain and Git
+# tabs read the real history, and the Telemetry tab runs the real test suite.
+
+# Secrets and local machine state - never part of an image.
+.env
+.env.*
+.envrc
+*.pem
+*.key
+.claude/
+.cursor/
+.vscode/
+.idea/
+_archive/
+.git/hooks/
+
+# Environments and caches
 .venv
 __pycache__
 *.pyc
@@ -8,9 +24,10 @@ __pycache__
 .pytest-tmp
 .hypothesis
 .coverage
+coverage.xml
 server.log
-tests
 generated/telemetry
+
 # Local scratch copies of podcast audio -- the app streams episodes from
 # the CDN (art/podcast_copy.py), never reads these; ~350MB that has no
 # business bloating the image or the build context.

@@ -42,3 +42,19 @@ def test_write_script_emits_a_readable_file(
     text = out.read_text(encoding="utf-8")
     assert "GENERATED" in text.splitlines()[0]
     assert len(text.splitlines()) > 20
+
+
+def test_script_is_ruff_formatted() -> None:
+    """The Telemetry tab runs `ruff format --check .`, which includes generated/."""
+    import subprocess  # nosec B404 - fixed argv, local formatter
+    import sys
+
+    proc = subprocess.run(  # nosec B603
+        [sys.executable, "-m", "ruff", "format", "--check", "--stdin-filename", "x.py", "-"],
+        input=standalone.build_script(),
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stdout + proc.stderr

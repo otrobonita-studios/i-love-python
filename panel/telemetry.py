@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import concurrent.futures
 import json
+import os
+import re
 import subprocess  # nosec B404 - running the fixed local toolchain is the purpose of this module
 import sys
 import threading
@@ -91,9 +93,19 @@ def _tail(text: str, limit: int = 220) -> str:
     return tail if len(tail) <= limit else "…" + tail[-limit:]
 
 
+def _display_part(part: str) -> str:
+    if part == PY:
+        return "python"
+    root = str(ROOT)
+    if root in part:
+        # e.g. --cov-report=json:<ROOT>/generated/telemetry/coverage.json
+        return part.replace(root + os.sep, "").replace(root, ".").replace("\\", "/")
+    return part
+
+
 def _display_command(cmd: list[str]) -> str:
-    """Join argv for display, swapping the box-specific interpreter path for 'python'."""
-    return " ".join("python" if part == PY else part for part in cmd)
+    """Join argv for display without box-specific paths (interpreter, checkout root)."""
+    return " ".join(_display_part(part) for part in cmd)
 
 
 def _run(cmd: list[str], timeout: int) -> tuple[int, str, float]:
@@ -112,6 +124,26 @@ def _run(cmd: list[str], timeout: int) -> tuple[int, str, float]:
 
 Parser = Callable[[int, str], tuple[str, str]]
 
+# `python -m X` with X absent prints "<interpreter>: No module named X" (no
+# quotes). An ImportError *inside* the code under test prints
+# "ModuleNotFoundError: No module named 'x'" (quoted) - that is a real
+# failure and must stay one, so only the unquoted launcher form matches.
+_MISSING_MODULE_RE = re.compile(
+    r"^(?!ModuleNotFoundError)(?!ImportError).*: No module named ([\w.]+)\s*$", re.MULTILINE
+)
+
+
+def missing_module(rc: int, out: str) -> str | None:
+    """The tool module that `python -m <tool>` could not import, if that is why it failed.
+
+    A tool that is not installed has not judged the code at all - reporting
+    that as FAIL would be a fake finding. It is "unavailable".
+    """
+    if rc == 0:
+        return None
+    match = _MISSING_MODULE_RE.search(out)
+    return match.group(1) if match else None
+
 
 def _tool(name: str, cmd: list[str], timeout: int, parse: Parser) -> ToolResult:
     """Run one tool, never raising: failures become honest statuses."""
@@ -124,8 +156,12 @@ def _tool(name: str, cmd: list[str], timeout: int, parse: Parser) -> ToolResult:
         return ToolResult(name, command, "warn", f"timed out after {timeout}s", timeout * 1000)
     except OSError as exc:
         return ToolResult(name, command, "unavailable", str(exc), 0)
+    ms = int(secs * 1000)
+    module = missing_module(rc, out)
+    if module is not None:
+        return ToolResult(name, command, "unavailable", f"{module} is not installed here", ms)
     status, detail = parse(rc, out)
-    return ToolResult(name, command, status, detail, int(secs * 1000))
+    return ToolResult(name, command, status, detail, ms)
 
 
 # ---------------------------------------------------------------------------
@@ -250,6 +286,11 @@ def _radon_pair() -> tuple[ToolResult, Complexity | None]:
         return ToolResult("radon cc", command, "unavailable", str(exc), 0), None
     complexity = parse_radon(out)
     ms = int(secs * 1000)
+    module = missing_module(rc, out)
+    if module is not None:
+        return ToolResult(
+            "radon cc", command, "unavailable", f"{module} is not installed here", ms
+        ), None
     if rc != 0:
         return ToolResult("radon cc", command, "warn", _tail(out), ms), complexity
     if complexity is None:
@@ -385,10 +426,45 @@ def _collect_unlocked() -> TelemetryReport:
     )
 
 
-def collect() -> TelemetryReport:
-    """Run the quality stack once; concurrent callers wait for the in-flight run."""
+# Minimum seconds between two real quality-stack runs. Anyone may press
+# Re-run on the public site; within this window they get the last real
+# result instead of another mypy/pytest/bandit/pip-audit fan-out.
+COLLECT_COOLDOWN_S = 300.0
+
+_last_report: TelemetryReport | None = None
+_last_finished: float | None = None
+_runs_completed = 0
+
+
+def collect(cooldown_s: float | None = None) -> TelemetryReport:
+    """Run the quality stack at most once at a time, and at most once per cooldown.
+
+    Single-flight: a caller that arrives while a run is in progress blocks on
+    the lock and then reuses that run's report instead of starting a second
+    one. Rate limit: a run that finished less than ``cooldown_s`` seconds ago
+    (default COLLECT_COOLDOWN_S) is reused as-is. Reused reports are the
+    same real result - nothing is synthesized.
+    """
+    global _last_report, _last_finished, _runs_completed
+    window = COLLECT_COOLDOWN_S if cooldown_s is None else cooldown_s
+    seen = _runs_completed  # a run completing while we wait bumps this
     with _COLLECT_LOCK:
-        return _collect_unlocked()
+        if _last_report is not None and _last_finished is not None:
+            finished_while_waiting = _runs_completed != seen
+            fresh = time.monotonic() - _last_finished < window
+            if finished_while_waiting or fresh:
+                return _last_report
+        report = _collect_unlocked()
+        _last_report, _last_finished = report, time.monotonic()
+        _runs_completed += 1
+        return report
+
+
+def reset_collect_state() -> None:
+    """Forget the last run (tests, or an operator forcing a fresh collect)."""
+    global _last_report, _last_finished
+    with _COLLECT_LOCK:
+        _last_report, _last_finished = None, None
 
 
 def _icon(status: str) -> str:

@@ -1,13 +1,13 @@
 """Explain tab: everything in plain English.
 
 No new logic here - this mode re-uses the translator over real data:
-the last telemetry report (or a fresh one) and any commit's real diff.
+the cached telemetry report (never a fresh run) and any commit's real diff.
 The letter and field guide only typeset explain/letter.py and glossary.py.
 """
 
 from __future__ import annotations
 
-from nicegui import run, ui
+from nicegui import ui
 
 from explain import glossary, letter
 from explain import zen as zen_mod
@@ -93,26 +93,15 @@ def _explanation_lines(report: telemetry.TelemetryReport) -> list[str]:
     return lines
 
 
-async def _show_latest_quality(content: ui.column) -> None:
+def _show_latest_quality(content: ui.column) -> None:
+    """Explain the cached report only - this tab never starts a quality run."""
     content.clear()
-    with content:
-        ui.spinner(size="md")
-        ui.label("Reading the latest quality report (or running one fresh)...").classes("text-base")
-    cached = telemetry.load_report()
-    if cached is not None:
-        report: telemetry.TelemetryReport = cached
-    else:
-        fresh = await run.io_bound(telemetry.collect)
-        if fresh is None:
-            content.clear()
-            with content:
-                ui.label("No cached report and the fresh run was cancelled.").classes(
-                    "text-base text-amber-800"
-                )
-            return
-        report = fresh
-        telemetry.write_report(report)
-    content.clear()
+    report = telemetry.load_report()
+    if report is None:
+        with content:
+            ui.label("No quality report yet. Collect one on the Telemetry tab, then come back.")
+            ui.link("Open Telemetry", "/quality").classes("ilp-link")
+        return
     with content:
         for line in _explanation_lines(report):
             with ui.row().classes("gap-2 items-start"):
@@ -121,7 +110,14 @@ async def _show_latest_quality(content: ui.column) -> None:
 
 
 def _build_commit_explainer() -> None:
-    commits = store.list_commits()
+    try:
+        commits = store.list_commits()
+    except RuntimeError as exc:
+        ui.label(f"Git history unavailable here: {exc}").classes("text-base text-gray-600")
+        return
+    if not commits:
+        ui.label("No commits in this checkout.").classes("text-base text-gray-600")
+        return
     options = {commit.sha: f"{commit.sha}  {commit.subject}" for commit in commits}
     selector = ui.select(options, value=next(iter(options)), label="commit").classes("flex-grow")
 
@@ -129,8 +125,13 @@ def _build_commit_explainer() -> None:
         pass
 
     def explain_selected() -> None:
-        diff = store.commit_diff(selector.value)
         content.clear()
+        try:
+            diff = store.commit_diff(selector.value, commits)
+        except (ValueError, RuntimeError) as exc:
+            with content:
+                ui.label(str(exc)).classes("text-base text-red-700")
+            return
         with content:
             for bullet in explain_diff(diff):
                 with ui.row().classes("gap-2 items-start"):
@@ -156,7 +157,7 @@ def build_explain_tab() -> None:
             ui.label("The quality run, in plain English").classes("text-lg font-bold")
         with ui.column().classes("w-full gap-2") as quality_content:
             pass
-        ui.timer(0.6, lambda: _show_latest_quality(quality_content), once=True)
+        _show_latest_quality(quality_content)
     with ui.card().classes("w-full p-4 gap-3"):
         with ui.row().classes("items-center gap-2"):
             ui.icon("commit", size="1.5rem")

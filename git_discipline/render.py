@@ -76,7 +76,13 @@ def _build_console() -> None:
     def ask() -> None:
         if session.finished:
             return
-        result = _execute_step(session)
+        try:
+            result = _execute_step(session)
+        except RuntimeError as exc:
+            actions.clear()
+            with transcript:
+                ui.label(f"Git unavailable here: {exc}").classes("text-base text-gray-600")
+            return
         with transcript, ui.column().classes("ilp-console-step"):
             ui.label(f"you: {result.step.prompt}").classes("ilp-console-you")
             ui.label(f"$ {result.command}").classes("ilp-console-cmd")
@@ -116,7 +122,14 @@ def _build_timelines() -> None:
             with ui.column().classes("w-full gap-1"):
                 ui.label("this repo (real)").classes("font-semibold text-green-800")
                 with ui.column().classes("w-full gap-1 max-h-96 overflow-auto") as real_content:
-                    for entry in timeline.real_timeline():
+                    try:
+                        real = timeline.real_timeline()
+                    except RuntimeError as exc:
+                        real = []
+                        ui.label(f"Git history unavailable here: {exc}").classes(
+                            "text-base text-gray-600"
+                        )
+                    for entry in real:
                         _render_entry(entry, real_content)
             with ui.column().classes("w-full gap-1"):
                 ui.label("bad example").classes("font-semibold text-red-800")
