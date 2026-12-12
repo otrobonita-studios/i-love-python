@@ -54,6 +54,8 @@ them and they carry a `GENERATED` header:
 
 - `generated/k6/load.js` — k6 script compiled from `LoadSpec` (`python -m loadtest.generate`)
 - `generated/ci/ci-pipeline.yml` + live `.github/workflows/ci.yml` (`python -m scripts.ci_yaml`)
+- `generated/deploy/oracle-compose.yml` — the Oracle VM stack: app plus its own
+  Cloudflare Tunnel (`python -m scripts.oracle_compose`)
 - `generated/hooks/pre-commit.sh` + live `.git/hooks/pre-commit` (`python -m scripts.install_hooks`)
 - `generated/docs/wiring-diagram.html` — open it in a browser for a hand-drawn
   schematic of how the five tabs wire to real tools (`python -m scripts.wiring_diagram`)
