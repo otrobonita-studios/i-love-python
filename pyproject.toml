@@ -6,7 +6,7 @@ requires-python = ">=3.12"
 license = "Apache-2.0"
 authors = [{ name = "Jesper Karlsson" }]
 urls = { repository = "https://github.com/otrobonita-studios/i-love-python" }
-dependencies = ["nicegui>=1.4.30"]
+dependencies = ["nicegui>=4.2.0"]
 
 [project.optional-dependencies]
 dev = [
